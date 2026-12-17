@@ -673,17 +673,6 @@ SONGS.forEach((sg,i)=>{const r=sg[2];
 for(let x=0;x<r.length;x++){for(let y=x+1;y<r.length;y++)put(r[x],r[y],i);
 if(sg[1]>=0)put(r[x],sg[1],i);}});
 const songsBetween=(a,b)=>{const k=a.i<b.i?a.i+'|'+b.i:b.i+'|'+a.i;return (ES.get(k)||[]).map(i=>SONGS[i]);};
-/* v380: participant indexes, built once. Writer-credit list and
-   writer-or-lead-artist list, song order preserved, repeats kept. */
-const SONGS_BY_WRITER=new Map(), SONGS_BY_PART=new Map();
-SONGS.forEach((sg,i)=>{ const seen=new Set();
-  (sg[2]||[]).forEach(w=>{ if(seen.has(w)) return; seen.add(w);
-    (SONGS_BY_WRITER.get(w)||SONGS_BY_WRITER.set(w,[]).get(w)).push(i);
-    (SONGS_BY_PART.get(w)||SONGS_BY_PART.set(w,[]).get(w)).push(i); });
-  if(sg[1]>=0 && !seen.has(sg[1]))
-    (SONGS_BY_PART.get(sg[1])||SONGS_BY_PART.set(sg[1],[]).get(sg[1])).push(i); });
-const songsByWriter=i=>(SONGS_BY_WRITER.get(i)||[]).map(k=>SONGS[k]);
-const songsByParticipant=i=>(SONGS_BY_PART.get(i)||[]).map(k=>SONGS[k]);
 const HEATMAP=new Map();
 (function(){
   const pairHeat=new Map();
@@ -1040,9 +1029,9 @@ cam.tz=Math.max(.14, Math.min(1.4, Math.min(availW/spanX, availH/spanY)));
 }
 window.fitTraceWorlds=fitTraceWorlds;
 function showBackToSongwriter(name, key){
-var b=document.getElementById('backToSong');
-var _fresh=!b;
-if(_fresh){ b=document.createElement('button'); b.id='backToSong'; }
+if(document.getElementById('backToSong')) return;
+var b=document.createElement('button');
+b.id='backToSong';
 b.innerHTML='<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg><span>Back to '+name+'</span>';
 b.onclick=function(){
 var msg={type:'wsws:goApp',app:'song',focus:{writer:name,key:key}};
@@ -1050,35 +1039,28 @@ try{ if(window.parent && window.parent!==window){ window.parent.postMessage(msg,
 try{ sessionStorage.setItem('wsws:songkey', key||''); }catch(_){}
 location.href='index.html#song';
 };
-if(_fresh){ document.body.appendChild(b); document.body.classList.add('has-back'); }
+document.body.appendChild(b);
+document.body.classList.add('has-back');
 }
-/* v380: writer focus as a callable handler. The shell calls it on
-   a return with a new writer; boot still reads the stashed focus
-   exactly as before. Ordinary returns never call it, so the
-   camera is restored as left. */
-window.__wswsFocusWriter=function(writer, key){
-  if(!writer) return;
-  showBackToSongwriter(writer, key);
-  var tries=0;
-  (function tryFocus(){
-    tries++;
-    var ready = document.getElementById('side') && typeof setFilter==='function' && typeof pick==='function' && byId;
-    if(!ready){ if(tries<40){ setTimeout(tryFocus,120); } return; }
-    try{
-      setFilter(null);
-      var n=byId[writer];
-      if(n){ sel=n; cam.x=cxOf(n); cam.y=cyOf(n); cam.tz=Math.max(cam.tz,0.9); }
-    }catch(e){ /* focus is a nicety; never let it break the map */ }
-    if(typeof draw==='function') draw();
-  })();
-};
 (function(){
 var raw; try{ raw=sessionStorage.getItem('wsws:focus'); }catch(_){ raw=null; }
 if(!raw) return;
 try{ sessionStorage.removeItem('wsws:focus'); }catch(_){}
 var f; try{ f=JSON.parse(raw); }catch(_){ return; }
 if(!f||!f.writer) return;
-window.__wswsFocusWriter(f.writer, f.key);
+showBackToSongwriter(f.writer, f.key);
+var tries=0;
+(function tryFocus(){
+tries++;
+var ready = document.getElementById('side') && typeof setFilter==='function' && typeof pick==='function' && byId;
+if(!ready){ if(tries<40){ setTimeout(tryFocus,120); } return; }
+try{
+var name=f.writer;
+setFilter(null);
+var n=byId[name];
+if(n){ sel=n; cam.x=cxOf(n); cam.y=cyOf(n); cam.tz=Math.max(cam.tz,0.9); }
+}catch(e){ /* focus is a nicety; never let it break the map */ }
+})();
 })();
 (function(){
 var zi=document.getElementById('zIn'), zo=document.getElementById('zOut'), zf=document.getElementById('zFit');
@@ -1198,7 +1180,7 @@ cam.x=cxOf(node); cam.y=cyOf(node); cam.tx=null; cam.ty=null; cam.tz=SELZ;
 })();
 function resize(){DPR=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;
 C.width=W*DPR;C.height=H*DPR;X.setTransform(DPR,0,0,DPR,0,0);}
-addEventListener('resize',function(){ resize(); if(typeof draw==='function') draw(); });resize();
+addEventListener('resize',resize);resize();
 let VCX=innerWidth/2;
 function occW(){var s=document.getElementById('side');return (s&&!s.hidden&&s.offsetWidth)?s.offsetWidth+28:0;}
 function occL(){var best=0;['legend','brwPanel'].forEach(function(id){var l=document.getElementById(id);if(l&&!l.hidden&&l.offsetWidth&&l.offsetWidth<W*0.5){var r=l.getBoundingClientRect().right;if(r>best)best=r;}});return best?best+2:0;} /* v348: the A-Z browse panel occludes the left edge too; occlusion is the right edge of whatever is up */
@@ -1381,56 +1363,7 @@ function _gridIdx(){ if(_GRID) return _GRID; if(CLOFF===null) buildCloff(); var 
 function _sepKey(_W){ var f=(typeof FILTER==='undefined')?'u':(FILTER===null?'n':(FILTER==='conn'?'c':[...FILTER].sort(function(a,b){return a-b;}).join(','))); var s=Math.round(cam.z*1000)+'|'+W+'x'+H+'|'+(_gxMob?1:0)+'|'+f+'|'+(sel?sel.i:-1)+'|'+(PIN?PIN.i:-1)+'|'+Math.round((typeof PINT!=='undefined'?PINT:0)*200)+'|'+(path?path.map(function(n){return n.i;}).join(','):'')+'|'+(traceStart?traceStart.i:-1)+'|'+(dead?dead.i:-1)+'|'+(ROOM?[...ROOM.ids].sort(function(a,b){return a-b;}).join(','):'')+'|'+(PSHOWALL?1:0)+'|'+(typeof ANI_Z0!=='undefined'?ANI_Z0:0)+'|'+(EVEN?1:0); for(var i=0;i<_W.length;i++) s+='~'+_W[i].s+':'+_W[i].f; return s; }
 function _camMoved(){ var m=(cam.x!==_PCAM.x||cam.y!==_PCAM.y||cam.z!==_PCAM.z||cam.tz!==_PCAM.tz); _PCAM={x:cam.x,y:cam.y,z:cam.z,tz:cam.tz}; return m; }
 
-/* v380: one draw queue. draw() coalesces to the newest state,
-   continues while camera/pin/twinkle/path animation is changing,
-   pauses when still or hidden. Rendering code below is unchanged. */
-var _drawPending=0, _drawPaused=false, _drawDirty=false;
-window.__WSWS_DRAWS=window.__WSWS_DRAWS||0;
-function _drawAnimating(){
-  try{
-    if(typeof TWK!=='undefined' && TWK.on) return true;
-    if(cam.tx!=null || cam.ty!=null) return true;
-    if(Math.abs(cam.z-cam.tz)>0.0005) return true;
-    if(typeof PIN!=='undefined' && PIN && Math.abs(PINT-1)>0.01) return true;
-    if((typeof PIN==='undefined' || !PIN) && PINT>0.01) return true;
-    if(typeof path!=='undefined' && path && path.length) return true;
-    if(typeof traceStart!=='undefined' && traceStart) return true;
-  }catch(e){}
-  return false;
-}
-function draw(){ _drawDirty=true; _scheduleDraw(); }
-function _scheduleDraw(){
-  if(_drawPaused || _drawPending) return;
-  if(typeof document!=='undefined' && document.hidden) return;
-  _drawPending=requestAnimationFrame(function(){
-    _drawPending=0;
-    if(_drawPaused || document.hidden) return;
-    if(_drawDirty || _drawAnimating()){
-      _drawDirty=false; window.__WSWS_DRAWS++; _drawNow();
-    }
-    if(_drawAnimating()) _scheduleDraw();
-  });
-}
-window.__wswsPauseMap=function(){
-  _drawPaused=true;
-  if(_drawPending){ cancelAnimationFrame(_drawPending); _drawPending=0; }
-};
-window.__wswsResumeMap=function(){
-  _drawPaused=false;
-  try{ if(typeof resize==='function') resize(); }catch(e){}
-  _drawDirty=true; _scheduleDraw();
-};
-try{
-  document.addEventListener('visibilitychange',function(){
-    if(!document.hidden){ _drawDirty=true; _scheduleDraw(); }
-  });
-  ['pointerdown','pointermove','pointerup','wheel','touchstart',
-   'touchmove','click','keydown','input','change'].forEach(function(ev){
-    document.addEventListener(ev,function(){ draw(); },
-      {passive:true, capture:true});
-  });
-}catch(e){}
-function _drawNow(){
+function draw(){
 try{ var _pn=document.getElementById('pinNames'); if(_pn){ var _w=!!PIN; if(_pnWant!==_w){ _pn.hidden=!_w; _pnWant=_w; } } }catch(e){}
 if(!_fitOK && W>10 && H>10 && typeof fitAll==='function'){ try{ fitAll(); cam.z=cam.tz; }catch(e){ _fitOK=1; } }
 _SMF++;_SM=1;
@@ -1801,7 +1734,7 @@ var _tlDraw=null;
 drawPinLayer();
 if(_tlDraw) _tlDraw(); /* v348: focus pills draw last, on top of everything */
 _SM=0;
-if(_drawAnimating()) _scheduleDraw();
+requestAnimationFrame(draw);
 }
 
 function at(mx,my){ let best=null, bd=1e9; const slop=Math.max(3, 6*Math.min(cam.z,1))+(traceStart?11:0);
@@ -1923,11 +1856,10 @@ C.addEventListener('wheel',e=>{e.preventDefault();
 zoomBy(e.deltaY<0?1.14:.88, e.clientX, e.clientY);},{passive:false});
 
 const ROUTE_MAX=10, HOP_MAX=6;
-const _distCache=new Map();
-function _dist(src){const _ck=src.i+'|'+BANNED.size;const _hit=_distCache.get(_ck);if(_hit)return _hit;const d=new Map([[src.i,0]]);let f=[src];
+function _dist(src){const d=new Map([[src.i,0]]);let f=[src];
 for(let k=0;k<HOP_MAX&&f.length;k++){const nx=[];
 for(const c of f)for(const m of nbr.get(c.i)){if(m.ban||d.has(m.i))continue;d.set(m.i,k+1);nx.push(m);}f=nx;}
-if(_distCache.size>=32)_distCache.delete(_distCache.keys().next().value);_distCache.set(_ck,d);return d;}
+return d;}
 function _wOf(a,b){const w=WMAP.get(a.i+'|'+b.i);return w===undefined?1:w;}
 function _legs(p){const o=[];for(let i=0;i<p.length-1;i++)o.push(_wOf(p[i],p[i+1]));return o;}
 function _score(p){const w=_legs(p);const avg=w.reduce((x,y)=>x+y,0)/w.length;
@@ -1937,18 +1869,16 @@ if(a===b||a.ban||b.ban)return[];
 const ds=_dist(a), dt=_dist(b);
 if(!ds.has(b.i))return[];
 const base=ds.get(b.i), budget=Math.min(base+1,HOP_MAX);
-const out=[]; const CAP=2000, DEADLINE=Date.now()+45; let _incomplete=false;
+const out=[]; const CAP=2000, DEADLINE=Date.now()+45;
 (function walk(u,p){
-if(out.length>=CAP)return;
-if(Date.now()>DEADLINE){ _incomplete=true; return; }
+if(out.length>=CAP||Date.now()>DEADLINE)return;
 if(u===b){out.push(p.slice());return;}
 for(const m of nbr.get(u.i)){
 if(m.ban||p.indexOf(m)>=0)continue;
 if(p.length + (dt.get(m.i)===undefined?99:dt.get(m.i)) > budget)continue;
 p.push(m);walk(m,p);p.pop();}
 })(a,[a]);
-const _sc380=new Map(); out.forEach(p=>_sc380.set(p,_score(p)));
-out.sort((x,y)=>_sc380.get(y)-_sc380.get(x));
+out.sort((x,y)=>_score(y)-_score(x));
 const keep=[];
 for(const r of out){
 const mid=r.slice(1,-1).map(n=>n.i);
@@ -1961,7 +1891,7 @@ const uni=new Set(mid.concat(km)).size;
 if(uni&&inter/uni>=0.5){dup=true;break;}}
 if(!dup)keep.push(r);
 if(keep.length>=ROUTE_MAX)break;}
-keep._complete=!_incomplete; return keep;}
+return keep;}
 function bfs(a,b){if(a===b)return[a];
 const prev=new Map([[a.i,null]]);let f=[a];
 for(let d=0;d<5&&f.length;d++){const nx=[];
@@ -2030,24 +1960,10 @@ function widestRoutes(a,b,wOf){
   out.sort(function(x,y){ return _cs(y)-_cs(x); });
   return out;
 }
-/* v380: bounded route cache. Key: ordered person IDs, mode,
-   catalog version, routing restrictions (banned set size).
-   Incomplete time-limited results are never cached. */
-var _routeCache=new Map();
-window.__WSWS_ROUTE_CACHE=_routeCache;
 function _computeRoutes(a,b){
   const mode=window._routeMode||'shortest';
-  const key=a.i+'|'+b.i+'|'+mode+'|v380|'+BANNED.size;
-  const hit=_routeCache.get(key);
-  if(hit){ _routeCache.delete(key); _routeCache.set(key,hit); return hit; }
-  const out=(mode==='bydata') ? widestRoutes(a,b,_dataOf)
-                              : routesBetween(a,b);
-  if(out._complete!==false){
-    _routeCache.set(key,out);
-    while(_routeCache.size>64)
-      _routeCache.delete(_routeCache.keys().next().value);
-  }
-  return out;
+  if(mode==='bydata') return widestRoutes(a,b,_dataOf);
+  return routesBetween(a,b);
 }
 
 function erClear(){
@@ -2073,7 +1989,7 @@ const isB=n.cats>=3&&n.t!==2;
 const role=n.t===2?'Catalog on the platform':(n.t===1?'Artist':'Co-writer');
 let h=`${erHist.length?'<button class="sback" onclick="erBack()">\u2039 Back</button>':''}<button class="sclose" onclick="erClear()">✕</button><div class="sname">${n.id}</div><div class="srole">${role}</div>`;
 if(n.t===2){
-const own=(SONGS_BY_WRITER.get(n.i)||[]).length;
+const own=SONGS.filter(sg=>sg[2].indexOf(n.i)>=0).length;
 h+=`<div class="srow"><span>Songs in their catalog</span><b>${own}</b></div>`;
 h+=`<div class="srow"><span>People in those rooms</span><b>${n.deg}</b></div>`;
 } else {
@@ -2081,7 +1997,7 @@ h+=`<div class="srow"><span>People they've been in a room with</span><b>${n.deg}
 h+=`<div class="srow"><span>Catalogs they appear in</span><b>${n.cats} of ${D.clusters.length}</b></div>`;
 h+=`<div class="srow"><span>Most tied to</span><b>${D.clusters[n.c].w[0]||'-'}</b></div>`;
 }
-const mySongs=songsByWriter(n.i);
+const mySongs=SONGS.filter(sg=>sg[2].indexOf(n.i)>=0);
 const wrote={}, cut={};
 mySongs.forEach(sg=>{
 sg[2].forEach(i=>{ if(i!==n.i) (wrote[i]=wrote[i]||[]).push(sg); });
@@ -2101,7 +2017,7 @@ h+=`<div class="lrow leg" onclick="allToggle('a')"><div><div class="ln">${PRODP?
       <div class="lm">tap to open</div></div><span class="lbadge min">${ar.length} <span class="cx" id="cxAa">\u25b8</span></span></div>
       <div class="legbox" id="alla" hidden></div>`;
 }
-const mine=songsByParticipant(n.i);
+const mine=SONGS.filter(sg=>sg[2].indexOf(n.i)>=0 || sg[1]===n.i);
 if(mine.length){
 h+=`<div class="lrow leg" onclick="ownToggle()" style="margin-top:10px"><div><div class="ln">Their songs in here</div>
       <div class="lm">tap to open</div></div><span class="lbadge min">${mine.length} <span class="cx" id="cxOwn">▸</span></span></div>
@@ -2190,7 +2106,8 @@ h+=`</div>`;
 if(ROUTES.length>5){ h+=`<button class="rtmore" onclick="window._rtExpand=!window._rtExpand;_renderRoute(window._trA,window._trB)">${window._rtExpand===true?'Show fewer \u25b4':'Show all '+ROUTES.length+' paths \u25be'}</button>`; }
 h+=`<div class="snote rtnote">${ROUTES.length} ways to reach ${b.id}. Tap one to trace it.</div>`;}
 for(let i=0;i<p.length-1;i++){
-const n=_wOf(p[i],p[i+1]); /* v380: WMAP lookup; identical to the old E.find scan, the edge list holds no duplicate pairs */
+const e=E.find(x=>(x.a===p[i]&&x.b===p[i+1])||(x.b===p[i]&&x.a===p[i+1]));
+const n=e?e.w:1;
 h+=`<div class="lrow leg" onclick="legToggle(${i})"><div><div class="ln">${p[i].id} → ${p[i+1].id}</div>
       <div class="lm">tap to see the song${n!==1?'s':''}</div></div>
       <span class="lbadge min">${n} cut${n!==1?'s':''} <span class="cx" id="cx${i}">▸</span></span></div>
@@ -2327,7 +2244,7 @@ let h=`<button class="sclose" onclick="erUnpin()">✕</button>
 <div class="sname">${PIN.id}</div>
 <div class="srole">${PINPROD?(world+' people in their world'):(world+' co-writer'+(world===1?'':'s')+' in their world')} · tap any dot to draw the line</div>${PINHIST.length?`<button class="pinundo" onclick="erUndo()">↩ Undo last tap</button>`:''}`;
 if(PIN.t===2){
-const own=(SONGS_BY_WRITER.get(PIN.i)||[]).length;
+const own=SONGS.filter(sg=>sg[2].indexOf(PIN.i)>=0).length;
 h+=`<div class="srow"><span>Songs in their catalog</span><b>${own}</b></div>`;
 h+=`<div class="srow"><span>People in those rooms</span><b>${PIN.deg}</b></div>`;
 }else{
@@ -2713,7 +2630,7 @@ const box=document.getElementById('legOwn'), cx=document.getElementById('cxOwn')
 if(!box||!sel) return;
 const open=box.hasAttribute('hidden');
 if(open && !box.innerHTML){
-const mine=sortSongs(filterSongs(songsByParticipant(sel.i)));
+const mine=sortSongs(filterSongs(SONGS.filter(sg=>sg[2].indexOf(sel.i)>=0 || sg[1]===sel.i)));
 box.innerHTML = mine.map(sg=>songCard(sg,[sel.id])).join('')||'<div class="sgi" style="color:#606c7d">No songs match the current filters.</div>';
 }
 if(open) box.removeAttribute('hidden'); else box.setAttribute('hidden','');
@@ -2931,7 +2848,7 @@ return row(x.n.id, x.v+' in common', "jumpTo('"+esc(x.n.id)+"')"); }).join('')+'
 '<em>That\u2019s the whole pitch: same rooms, never the same room.</em>';
 }
 function qWho(a){
-var songs=songsByWriter(a.i);
+var songs=SONGS.filter(function(sg){return sg[2].indexOf(a.i)>=0;});
 var w={}, ar={};
 songs.forEach(function(sg){
 sg[2].forEach(function(i){ if(i!==a.i) w[i]=(w[i]||0)+1; });
@@ -2946,7 +2863,7 @@ return row(x.n.id, x.v+' song'+(x.v!==1?'s':''), "jumpTo('"+esc(x.n.id)+"')"); }
 '<span class="sw-do" onclick="jumpTo(\''+esc(a.id)+'\')">Open their card \u203a</span>';
 }
 function qCut(a){
-var songs=songsByWriter(a.i);
+var songs=SONGS.filter(function(sg){return sg[2].indexOf(a.i)>=0;});
 var ar={};
 songs.forEach(function(sg){ if(sg[1]>=0) ar[sg[1]]=(ar[sg[1]]||0)+1; });
 var top=Object.keys(ar).map(function(i){return {n:N[+i],v:ar[i]};}).sort(function(x,y){return y.v-x.v;});
@@ -3044,7 +2961,7 @@ return row(a.id.split(' ')[0]+' \u2192 '+o.id, 'draw it', "swAsk('how does "+a.i
 }).join('');
 }
 function qSongs(a){
-var songs=songsByWriter(a.i);
+var songs=SONGS.filter(function(sg){return sg[2].indexOf(a.i)>=0;});
 if(!songs.length) return '<b>'+a.id+'</b> turns up in other people\u2019s rooms here, but has no catalog of their own on the map yet.';
 songs=songs.slice().sort(function(x,y){ var sx=x[1]>=0?1:0, sy=y[1]>=0?1:0; return sy-sx; });
 var show=songs.slice(0,8);
@@ -3210,72 +3127,11 @@ function swTrace(a,b){ var x=byId[a], y=byId[b]; if(x&&y) showPath(x,y); }
 function swConn(id){ stressList(); setTimeout(function(){ if(window.stressOne) window.stressOne(id); },30); }
 function swConnPanel(){ stressList(); }
 window.swAsk=swAsk; window.swShut=swShut; window.swTrace=swTrace; window.swRoom=function(k){ if(window.showRoom) window.showRoom(k); }; window.swConn=swConn; window.swConnPanel=swConnPanel;
-/* v380: reuse API for the songwriter tab and the shell. Applying a
-   room or route to the running map uses the same resolution the
-   boot code used: exact room title, then normalized fallback;
-   route endpoints resolved to map IDs, missing or identical
-   endpoints handled exactly as at boot. */
-window.__WSWS_MAP_INIT=(window.__WSWS_MAP_INIT||0)+1;
-window.__wswsMapReady=true;
-window.__wswsGxApply=function(req){
-  if(!req) return;
-  try{ if(window.__wswsCoachDone) window.__wswsCoachDone(); }catch(e){}
-  var w0=document.getElementById('gxWelcome'); if(w0) w0.remove();
-  if(req.room!=null){
-    var _nm=function(t){return (t||'').toLowerCase().replace(/\s*\(feat[^)]*\)/g,'').replace(/\s+/g,' ').trim();};
-    var _tgt=_nm(req.room), _rk=-1, _s;
-    for(_s=0;_s<SONGS.length;_s++){ if(SONGS[_s][0]===req.room){ _rk=_s; break; } }
-    if(_rk<0){ for(_s=0;_s<SONGS.length;_s++){ if(_nm(SONGS[_s][0])===_tgt){ _rk=_s; break; } } }
-    if(_rk>=0 && typeof showRoom==='function') showRoom(_rk);
-  }
-  if(req.trace && req.trace.b){
-    var _ta=req.trace.a||window._GXNAME||'', _tb=req.trace.b;
-    var _res=function(nm){ if(byId[nm]) return byId[nm];
-      var q=(''+nm).toLowerCase().replace(/\s*\(feat[^)]*\)/g,'').replace(/\s+/g,' ').trim();
-      for(var i=0;i<N.length;i++){
-        if(N[i].id.toLowerCase().replace(/\s*\(feat[^)]*\)/g,'').replace(/\s+/g,' ').trim()===q) return N[i];
-      } return null; };
-    var a=_res(_ta), b=_res(_tb);
-    if(a && b){ if(a===b){ try{ pick(a); }catch(e){} } else { try{ showPath(a,b); }catch(e){} } }
-    else {
-      var f=document.getElementById('find');
-      if(f){ f.value=_tb; try{ f.dispatchEvent(new Event('input',{bubbles:true})); }catch(e){} }
-      var S_=document.getElementById('side');
-      if(S_){ S_.innerHTML='<button class="sclose" onclick="erClear()">\u2715</button><div class="sname">'+_tb+'</div><div class="snote">That name is not in the network data yet, so there is no path to draw. It is filled in the search box above: if it appears as you type, tap it to see their world.</div>'; S_.hidden=false; }
-    }
-  }
-  if(typeof draw==='function') draw();
-};
-window.addEventListener('message',function(ev){
-  var d=ev.data; if(!d || !d.type) return;
-  if(d.type==='wsws:pause'){ if(window.__wswsPauseMap) window.__wswsPauseMap(); }
-  else if(d.type==='wsws:resume'){ if(window.__wswsResumeMap) window.__wswsResumeMap(); }
-  else if(d.type==='wsws:focus' && d.writer){
-    if(window.__wswsFocusWriter) window.__wswsFocusWriter(d.writer, d.key);
-    if(window.__wswsResumeMap) window.__wswsResumeMap();
-  }
-  else if(d.type==='wsws:gxApply'){ window.__wswsGxApply(d); }
-});
 SW.mount();
 (function(){ var X=window.WSWS_EXPORT;
   if(!X||X.mode!=='galaxy'){
-    var _rzW=0,_rzH=0,_rzMoved=false;
-    try{ ['pointerdown','wheel','touchstart','click'].forEach(function(ev){
-      document.addEventListener(ev,function(e){
-        _rzMoved=true;
-      },{passive:true,capture:true}); }); }catch(e){}
-    var _rz0=function(){
-      var w=innerWidth, h=innerHeight;
-      if(w<10 || h<10) return;
-      if(_rzW && w===_rzW && h===_rzH) return;
-      var first=!_rzW; _rzW=w; _rzH=h;
-      try{ if(typeof resize==='function')resize();
-        if((first || !_rzMoved) && typeof fitAll==='function')fitAll();
-        if(typeof draw==='function')draw();
-        if(typeof sizeDatanote==='function')sizeDatanote(); }catch(e){} };
-    _rz0();
-    try{ if(window.ResizeObserver)
-      new ResizeObserver(_rz0).observe(document.documentElement); }catch(e){}
+    var _rz0=function(){ try{ if(typeof resize==='function')resize(); if(typeof fitAll==='function')fitAll(); if(typeof draw==='function')draw(); if(typeof sizeDatanote==='function')sizeDatanote(); }catch(e){} };
+    _rz0(); setTimeout(_rz0,80); setTimeout(_rz0,300); setTimeout(_rz0,800); setTimeout(_rz0,1500);
     try{ addEventListener('load',_rz0); }catch(e){}
     draw(); return; }
   var name=X.name, ci=-1, i;
@@ -3296,7 +3152,6 @@ SW.mount();
   }
   window.centerWriter=centerWriter;
   var _coachDone=false;
-  window.__wswsCoachDone=function(){ _coachDone=true; try{ gxClearCoach(); }catch(e){} };
   function gxClearCoach(){ var c=document.getElementById('gxCoach'); if(c)c.remove(); var ps=document.querySelectorAll('.gx-pulse'); for(var k=0;k<ps.length;k++)ps[k].classList.remove('gx-pulse'); }
   function gxBubble(html,rect,ph){ var c=document.getElementById('gxCoach'); if(c)c.remove(); c=document.createElement('div'); c.id='gxCoach'; c.className='gx-coach '+(ph==='right'?'aL':(ph==='below'?'aU':'aR')); c.innerHTML=html+'<br><button type="button" class="gx-coach-skip">Got it</button>'; document.body.appendChild(c); var cw=c.offsetWidth,ch=c.offsetHeight,L,T; if(ph==='right'){ L=rect.right+16; T=rect.top-4; } else if(ph==='below'){ L=rect.left; T=rect.bottom+14; } else { L=rect.left-cw-16; T=rect.top-4; } var W=window.innerWidth||900,H=window.innerHeight||600; L=Math.max(10,Math.min(L,W-cw-10)); T=Math.max(10,Math.min(T,H-ch-10)); c.style.left=L+'px'; c.style.top=T+'px'; var sk=c.querySelector('.gx-coach-skip'); if(sk)sk.onclick=function(){ gxClearCoach(); }; }
   function gxStep1(){ if(_coachDone)return; var row=document.querySelector('#legend .gxrow'); if(!row)return; row.classList.add('gx-pulse'); gxBubble('<b>Start here.</b> Tap your name to open your world.', row.getBoundingClientRect(), 'right'); }
@@ -3335,23 +3190,8 @@ SW.mount();
     
   }catch(e){}
   function sizeDatanote(){ try{ var st=document.querySelectorAll('#top .stat'), dn=document.querySelector('.datanote'); if(st.length>=2 && dn){ var a=st[0].getBoundingClientRect(), b=st[st.length-1].getBoundingClientRect(); var w=Math.round(b.right-a.left); if(w>160 && Math.abs(a.top-b.top)<8){ dn.style.setProperty('max-width', w+'px','important'); dn.style.setProperty('width', w+'px','important'); } } }catch(e){} }
-  var _rzW2=0,_rzH2=0,_rzMoved2=false;
-  try{ ['pointerdown','wheel','touchstart','click'].forEach(function(ev){
-    document.addEventListener(ev,function(e){
-      _rzMoved2=true;
-    },{passive:true,capture:true}); }); }catch(e){}
-  function rz(){
-    var w=innerWidth, h=innerHeight;
-    if(w<10 || h<10) return;
-    if(_rzW2 && w===_rzW2 && h===_rzH2) return;
-    var first=!_rzW2; _rzW2=w; _rzH2=h;
-    try{ if(typeof resize==='function')resize();
-      if(!window._GX && (first || !_rzMoved2) && typeof fitAll==='function')fitAll();
-      draw(); sizeDatanote(); }catch(e){} }
-  draw(); rz();
-  try{ if(window.ResizeObserver)
-    new ResizeObserver(rz).observe(document.documentElement); }catch(e){}
-  setTimeout(function(){ try{ gxStep0(); }catch(e){} }, 950);
+  function rz(){ try{ if(typeof resize==='function')resize(); if(!window._GX && typeof fitAll==='function')fitAll(); draw(); sizeDatanote(); }catch(e){} }
+  draw(); setTimeout(rz,80); setTimeout(rz,300); setTimeout(rz,800); setTimeout(function(){ try{ gxStep0(); }catch(e){} }, 950);
   (function(){ var X2=window.WSWS_EXPORT; if(!X2||!X2.room) return; _coachDone=true; try{ gxClearCoach(); }catch(e){} var w0=document.getElementById('gxWelcome'); if(w0)w0.remove(); var _nm=function(t){return (t||'').toLowerCase().replace(/\s*\(feat[^)]*\)/g,'').replace(/\s+/g,' ').trim();}; var _tgt=_nm(X2.room), _rk=-1, _s; for(_s=0;_s<SONGS.length;_s++){ if(SONGS[_s][0]===X2.room){ _rk=_s; break; } } if(_rk<0){ for(_s=0;_s<SONGS.length;_s++){ if(_nm(SONGS[_s][0])===_tgt){ _rk=_s; break; } } } if(_rk>=0){ setTimeout(function(){ try{ if(typeof showRoom==='function') showRoom(_rk); }catch(e){} }, 380); } })();
   (function(){ var X3=window.WSWS_EXPORT; if(!X3||!X3.trace||!X3.trace.b) return; try{ _coachDone=true; }catch(e){} try{ gxClearCoach(); }catch(e){} var w3=document.getElementById('gxWelcome'); if(w3)w3.remove();
   var _ta=X3.trace.a||X3.name||'', _tb=X3.trace.b;
